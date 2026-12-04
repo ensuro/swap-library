@@ -481,7 +481,7 @@ npm ci
   in `contracts/mocks/` and require no RPC access.
 - **Fork tests** (`test/test-fork-swap-library.js`) run against a Polygon mainnet fork at block
   `57500000` and execute live swaps against real Uniswap and Curve contracts.
-  - Require `ALCHEMY_URL` and `ALCHEMY_URL_POLYGON` environment variables.
+  - Require `ALCHEMY_URL`, pointing to a Polygon mainnet RPC endpoint.
   - USDM is a rebasing token, so some balance assertions allow off-by-one differences.
 
 ### Building the npm package
