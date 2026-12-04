@@ -64,7 +64,7 @@ struct SwapConfig {
 | Field | Description |
 |---|---|
 | `protocol` | Venue used for the swap: `uniswap` or `curveRouter`. |
-| `maxSlippage` | Maximum deviation from the reference `price`, expressed in WAD (`1e18` = 100%). Must be non-zero. |
+| `maxSlippage` | Maximum deviation from the reference `price`, expressed in WAD (`1e18` = 100%). Must be non-zero and at most `1e18`. |
 | `customParams` | Protocol-specific configuration, ABI-encoded for Uniswap and tightly packed for Curve. |
 
 #### Uniswap custom params
@@ -213,6 +213,7 @@ const curveConfig = buildCurveConfig(ethers.parseUnits("0.005", 18), curveRouter
 |---|---|
 | `InvalidProtocol` | Protocol is `undefined` or unknown. |
 | `MaxSlippageCannotBeZero` | `maxSlippage` was zero. |
+| `MaxSlippageCannotExceedWAD` | `maxSlippage` was greater than `1e18`. |
 | `UniswapRouterCannotBeZero` / `UniswapFeeTierCannotBeZero` | Invalid Uniswap params. |
 | `AllowanceShouldGoBackToZero` | A venue did not consume the full allowance. |
 | `ReceivedLessThanAcceptable` | Venue returned less than `amountOutMin`. |

@@ -41,6 +41,7 @@ library SwapLibrary {
 
   error InvalidProtocol();
   error MaxSlippageCannotBeZero();
+  error MaxSlippageCannotExceedWAD();
   error UniswapRouterCannotBeZero();
   error UniswapFeeTierCannotBeZero();
   error AllowanceShouldGoBackToZero();
@@ -50,6 +51,7 @@ library SwapLibrary {
 
   function validate(SwapConfig calldata swapConfig) external pure {
     if (swapConfig.maxSlippage == 0) revert MaxSlippageCannotBeZero();
+    if (swapConfig.maxSlippage > WAD) revert MaxSlippageCannotExceedWAD();
     if (swapConfig.protocol == SwapProtocol.uniswap) {
       UniswapCustomParams memory cp = abi.decode(swapConfig.customParams, (UniswapCustomParams));
       if (address(cp.router) == address(0)) revert UniswapRouterCannotBeZero();

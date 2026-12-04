@@ -65,6 +65,17 @@ describe("SwapLibrary library tests", function () {
       "MaxSlippageCannotBeZero"
     );
 
+    // Slippage cannot exceed WAD
+    swapConfig = buildUniswapConfig(_W(1) + 1n, _A("0.0005"), swapRouter.target);
+    await expect(swapTesterMock.validateConfig(swapConfig)).to.be.revertedWithCustomError(
+      library,
+      "MaxSlippageCannotExceedWAD"
+    );
+
+    // 100% slippage is accepted
+    swapConfig = buildUniswapConfig(_W(1), _A("0.0005"), swapRouter.target);
+    await swapTesterMock.validateConfig(swapConfig);
+
     // Invalid protocol
     swapConfig = [Protocols.undefined, _W("0.02"), "0x00"];
     await expect(swapTesterMock.validateConfig(swapConfig)).to.be.revertedWithCustomError(library, "InvalidProtocol");
