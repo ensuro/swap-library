@@ -340,6 +340,92 @@ describe("P2PSwapRouter Unit Tests", function () {
       .withArgs(usdc, usdcNative, secondPrice);
   });
 
+  it("exactInputSingle - Should revert if the price is not set", async function () {
+    const { usdc, usdcNative, p2pSwapRouter, swapper } = await helpers.loadFixture(deployFixture);
+    await usdcNative.connect(swapper).approve(p2pSwapRouter, _A(100));
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactInputSingle({
+        tokenIn: usdcNative,
+        tokenOut: usdc,
+        amountIn: _A(100),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountOutMinimum: _A(95),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdcNative, usdc);
+  });
+
+  it("exactOutputSingle - Should revert if the price is not set", async function () {
+    const { usdc, usdcNative, p2pSwapRouter, swapper } = await helpers.loadFixture(deployFixture);
+    await usdc.connect(swapper).approve(p2pSwapRouter, _A(100));
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactOutputSingle({
+        tokenIn: usdc,
+        tokenOut: usdcNative,
+        amountOut: _A(95),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountInMaximum: _A(100),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdc, usdcNative);
+  });
+
+  it("Should allow setting the price to zero to disable a pair", async function () {
+    const { usdc, usdcNative, p2pSwapRouter, pricer, swapper } = await helpers.loadFixture(deployFixture);
+
+    await expect(p2pSwapRouter.connect(pricer).setCurrentPrice(usdcNative, usdc, _W("1")))
+      .to.emit(p2pSwapRouter, "PriceUpdated")
+      .withArgs(usdcNative, usdc, _W("1"));
+
+    await expect(p2pSwapRouter.connect(pricer).setCurrentPrice(usdcNative, usdc, 0))
+      .to.emit(p2pSwapRouter, "PriceUpdated")
+      .withArgs(usdcNative, usdc, 0);
+
+    expect(await p2pSwapRouter.getCurrentPrice(usdcNative, usdc)).to.equal(0);
+
+    await usdcNative.connect(swapper).approve(p2pSwapRouter, _A(100));
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactInputSingle({
+        tokenIn: usdcNative,
+        tokenOut: usdc,
+        amountIn: _A(100),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountOutMinimum: _A(95),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdcNative, usdc);
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactOutputSingle({
+        tokenIn: usdcNative,
+        tokenOut: usdc,
+        amountOut: _A(95),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountInMaximum: _A(100),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdcNative, usdc);
+  });
+
   it("Should revert when exactInput is called", async function () {
     const { p2pSwapRouter, swapper } = await helpers.loadFixture(deployFixture);
 

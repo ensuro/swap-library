@@ -293,8 +293,8 @@ different decimals. Example with USDC (6 decimals) and USDM (18 decimals) at `pr
 - Requesting `100 USDM` out costs `102 USDC` in.
 
 Prices are stored per `(tokenIn, tokenOut)` pair, so setting `A -> B` does **not** set `B -> A`. Set
-each direction explicitly (using the reciprocal price) if both directions are needed. Configured
-prices should be non-zero.
+each direction explicitly (using the reciprocal price) if both directions are needed. Setting a price
+to zero disables the pair; swaps on zero or unset prices revert with `PriceNotSet`.
 
 ### Constructor
 
@@ -337,6 +337,8 @@ Validation performed by `exactInputSingle` / `exactOutputSingle`:
 - `recipient != address(0)` (`RecipientCannotBeZero`).
 - `deadline >= block.timestamp` (`DeadlineInThePast`).
 - `amountIn > 0` / `amountOut > 0` (`AmountCannotBeZero`).
+- The pair must have a non-zero price (`PriceNotSet`).
+- The calculated input must be non-zero (`AmountCannotBeZero`).
 - Output/input amount must respect the slippage bound (`OutputAmountLessThanSlippage` /
   `InputAmountExceedsSlippage`).
 
@@ -351,9 +353,10 @@ Validation performed by `exactInputSingle` / `exactOutputSingle`:
 | `OutputAmountLessThanSlippage` | Computed output is below `amountOutMinimum`. |
 | `InputAmountExceedsSlippage` | Computed input is above `amountInMaximum`. |
 | `DeadlineInThePast` | `deadline < block.timestamp`. |
-| `AmountCannotBeZero` | `amountIn` or `amountOut` is zero. |
+| `AmountCannotBeZero` | `amountIn`, `amountOut`, or the calculated input is zero. |
 | `TokenCannotBeZero` | A zero token address was provided to `setCurrentPrice` or the constructor. |
 | `RecipientCannotBeZero` | `recipient` is the zero address. |
+| `PriceNotSet` | A swap was attempted for a pair with a zero or unset price. |
 | `NotImplemented` | Unsupported `ISwapRouter` function was called. |
 
 ### Deployment example
@@ -446,8 +449,8 @@ await p2p.connect(swapper).exactInputSingle({
   `onBehalfOf`; missing approval or balance reverts the whole swap.
 - **Prices are directional and pair-specific.** `setCurrentPrice(A, B, p)` is not mirrored to
   `B -> A`.
-- **No price validation.** The pricer is the source of truth; set a price for every supported pair
-  before enabling it.
+- **No price validation.** The pricer is the source of truth. Set a price for every supported pair;
+  setting it to zero disables the pair and swaps revert with `PriceNotSet`.
 - **ERC-20 only.** Functions are `payable` only for interface compatibility; native ETH is not
   handled.
 - **Tokens with more than 18 decimals are not supported**, because the router computes
