@@ -139,6 +139,9 @@ function exactOutput(
 > For Curve, `exactOutput` performs up to two `get_dx`-based exchanges because `get_dx` can be
 > inaccurate. If the full requested output is not obtained after the retries, the call reverts with
 > `CurveExactOutputIncomplete`.
+>
+> `exactInput` and `exactOutput` also revert with `InvalidProtocol` when the configured protocol is
+> not `uniswap` or `curveRouter`.
 
 **Requirements**
 

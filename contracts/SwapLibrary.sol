@@ -92,7 +92,7 @@ library SwapLibrary {
     } else if (swapConfig.protocol == SwapProtocol.curveRouter) {
       return _exactInputCurve(swapConfig, tokenIn, tokenOut, amount, price);
     }
-    return 0;
+    revert InvalidProtocol();
   }
 
   /**
@@ -125,7 +125,7 @@ library SwapLibrary {
     } else if (swapConfig.protocol == SwapProtocol.curveRouter) {
       return _exactOutputCurve(swapConfig, tokenIn, tokenOut, amount, price);
     }
-    return 0;
+    revert InvalidProtocol();
   }
 
   function _calcMinAmount(

@@ -85,19 +85,19 @@ describe("SwapLibrary library tests", function () {
   });
 
   it("SwapLibrary exactInput and exactOutput with invalid protocol", async () => {
-    const { currency, wmatic, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+    const { currency, wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
 
     await swapRouter.setCurrentPrice(currency.target, wmatic.target, _W("0.62"));
 
-    // Invalid protocol exactInput and Output return 0
+    // Invalid protocol exactInput and Output revert
     let swapConfig = [Protocols.undefined, _W("0.02"), "0x00"];
-    expect(await swapTesterMock.executeExactInput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62")))
-      .to.emit(swapTesterMock, "ExactInputResult")
-      .withArgs(0);
+    await expect(
+      swapTesterMock.executeExactInput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62"))
+    ).to.be.revertedWithCustomError(library, "InvalidProtocol");
 
-    expect(await swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62")))
-      .to.emit(swapTesterMock, "ExactOutputResult")
-      .withArgs(0);
+    await expect(
+      swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62"))
+    ).to.be.revertedWithCustomError(library, "InvalidProtocol");
 
     // SwapRouter cannot be ZeroAddress
     swapConfig = buildUniswapConfig(_W("0.02"), _A("0.0005"), ZeroAddress);
