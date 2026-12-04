@@ -83,8 +83,8 @@ contract P2PSwapRouter is ISwapRouterErrors {
     uint256 price = _prices[params.tokenIn][params.tokenOut];
     require(price > 0, PriceNotSet(params.tokenIn, params.tokenOut));
 
-    uint256 amountInWad = (params.amountOut * _toWadFactor(params.tokenOut)).mulDiv(price, WAD);
-    amountIn = amountInWad / _toWadFactor(params.tokenIn);
+    uint256 amountInWad = (params.amountOut * _toWadFactor(params.tokenOut)).mulDiv(price, WAD, Math.Rounding.Ceil);
+    amountIn = amountInWad.ceilDiv(_toWadFactor(params.tokenIn));
     require(amountIn > 0, AmountCannotBeZero());
     require(amountIn <= params.amountInMaximum, InputAmountExceedsSlippage(amountIn, params.amountInMaximum));
 

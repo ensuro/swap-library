@@ -291,6 +291,9 @@ Let `P = price / 1e18`:
 - `exactInputSingle`: `amountOut = amountIn / P`, checked against `amountOutMinimum`.
 - `exactOutputSingle`: `amountIn = amountOut * P`, checked against `amountInMaximum`.
 
+Exact-output input is rounded up to the next base unit of `tokenIn`, so the swapper never underpays;
+`amountInMaximum` must cover the rounded amount.
+
 Because the router normalizes by `IERC20Metadata.decimals()`, the same price works across tokens with
 different decimals. Example with USDC (6 decimals) and USDM (18 decimals) at `price = 1.02e18`:
 
