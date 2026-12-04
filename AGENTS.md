@@ -28,8 +28,8 @@
 ## Testing
 - **Framework**: Mocha + Chai via `@nomicfoundation/hardhat-toolbox-mocha-ethers`
 - **Unit tests**: `test/test-swap-library.js` — uses mock contracts in `contracts/mocks/`
-- **Fork tests**: `test/test-fork-swap-library.js` — Polygon mainnet fork at block `57500000`
-  - Requires env vars: `ALCHEMY_URL` and `ALCHEMY_URL_POLYGON`
+- **Fork tests**: `test/test-fork-swap-library.js` — run against a **Polygon mainnet fork** at block `57500000`
+  - Requires `ALCHEMY_URL`, which must point to a Polygon mainnet RPC endpoint
   - Tests live swaps against real Uniswap and Curve contracts
 - **Helper utilities**: `js/utils.js` exports `Protocols` enum, `buildUniswapConfig()`, `buildCurveConfig()`
 - **@ensuro/utils**: Provides `_A()` (6-decimal amounts), `_W()` (18-decimal amounts), `initCurrency()`, `initForkCurrency()`, and custom Chai plugins
@@ -63,7 +63,7 @@ contracts/
 ## Gotchas
 - **Coverage requires mkdir workaround** for `coverage/html/contracts/mocks` before running
 - **Hardhat 3 has no way to exclude files from coverage** — `.solcover.js` `skipFiles` is ignored (solidity-coverage plugin is not used). All compiled contracts appear in the report including mocks and dependencies. Track hardhat#7788 for a fix.
-- **Fork tests need Alchemy RPC URLs** — check `.env` for format, CI uses secrets
+- **Fork tests need a Polygon RPC URL** — set `ALCHEMY_URL` to a Polygon mainnet endpoint (check `.env` for format); CI uses a secret
 - **USDM is a rebasing token** — fork tests allow off-by-one balance differences for USDM
 - **ESLint is strict** — many rules enabled that differ from defaults (no var, prefer template, sort imports/vars, etc.)
 - **package.json version** uses `%%VERSION%%` placeholder — replaced by build script

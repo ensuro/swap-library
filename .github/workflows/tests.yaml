@@ -22,11 +22,9 @@ jobs:
         env:
           REPORT_GAS: "1"
           ALCHEMY_URL: ${{ secrets.ALCHEMY_URL }}
-          ALCHEMY_URL_POLYGON: ${{ secrets.ALCHEMY_URL_POLYGON }}
       - name: Coverage test run
         run: |
           mkdir -p coverage/html/contracts/mocks # workaround hardhat issue
           npx hardhat test --coverage
         env:
           ALCHEMY_URL: ${{ secrets.ALCHEMY_URL }}
-          ALCHEMY_URL_POLYGON: ${{ secrets.ALCHEMY_URL_POLYGON }}
