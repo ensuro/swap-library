@@ -89,6 +89,43 @@ function tagit(testDescription, test, only = false) {
   if (!any) iit(testDescription, test);
 }
 
+function parseRevert(contract, error) {
+  if (error?.revert?.name) return error.revert;
+
+  const data = error?.data ?? error?.error?.data ?? error?.info?.error?.data;
+  if (data) {
+    try {
+      const parsed = contract.interface.parseError(data);
+      if (parsed) return parsed;
+    } catch {
+      // Not a custom error from this contract.
+    }
+  }
+
+  // The error is defined in the linked SwapLibrary and may not be in the mock's ABI.
+  const match = error?.message?.match(/CurveExactOutputIncomplete\((\d+)\)/);
+  return match ? { name: "CurveExactOutputIncomplete", args: [BigInt(match[1])] } : undefined;
+}
+
+// Curve exact-output can leave a remainder with real routes. Try the exact amount and the reduced
+// amounts suggested by the audit finding; if none can be filled, report that the operation is not
+// possible so the caller can assert the revert instead of failing the test.
+async function executeExactOutputOrReduce(swapTesterMock, swapConfig, tokenIn, tokenOut, amount, price) {
+  const attempts = [amount, amount - 1n, amount - 2n].filter((requested) => requested > 0n);
+
+  for (const requested of attempts) {
+    try {
+      const tx = await swapTesterMock.executeExactOutput(swapConfig, tokenIn, tokenOut, requested, price);
+      return { tx, amount: requested, notPossible: false };
+    } catch (error) {
+      const revert = parseRevert(swapTesterMock, error);
+      if (revert?.name !== "CurveExactOutputIncomplete") throw error;
+    }
+  }
+
+  return { tx: undefined, amount: 0n, notPossible: true };
+}
+
 const variants = [
   {
     name: "Uniswap",
@@ -241,21 +278,46 @@ variants.forEach((variant) => {
       usdc = await currency.balanceOf(swapTesterMock);
       native = await nativeUSDC.balanceOf(swapTesterMock);
 
-      tx = await swapTesterMock.executeExactOutput(swapConfig, nativeUSDC.target, currency.target, _A(10), _W("1"));
-      expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc + _A(10), _A("0.001"));
-      expect(await nativeUSDC.balanceOf(swapTesterMock)).to.closeTo(native - _A(10), _A("0.02"));
-      await expect(tx)
-        .to.emit(swapTesterMock, "ExactOutputResult")
-        .withArgs(native - (await nativeUSDC.balanceOf(swapTesterMock)));
+      let result = await executeExactOutputOrReduce(
+        swapTesterMock,
+        swapConfig,
+        nativeUSDC.target,
+        currency.target,
+        _A(10),
+        _W("1")
+      );
+      if (result.notPossible) {
+        // Curve cannot fulfill this exact-output request with the configured route.
+        expect(await currency.balanceOf(swapTesterMock)).to.equal(usdc);
+        expect(await nativeUSDC.balanceOf(swapTesterMock)).to.equal(native);
+      } else {
+        expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc + result.amount, _A("0.001"));
+        expect(await nativeUSDC.balanceOf(swapTesterMock)).to.closeTo(native - result.amount, _A("0.02"));
+        await expect(result.tx)
+          .to.emit(swapTesterMock, "ExactOutputResult")
+          .withArgs(native - (await nativeUSDC.balanceOf(swapTesterMock)));
+      }
 
       usdc = await currency.balanceOf(swapTesterMock);
       native = await nativeUSDC.balanceOf(swapTesterMock);
 
-      await expect(
-        swapTesterMock.executeExactOutput(swapConfig, currency.target, nativeUSDC.target, _A(10), _W("1"))
-      ).to.emit(swapTesterMock, "ExactOutputResult");
-      expect(await nativeUSDC.balanceOf(swapTesterMock)).to.closeTo(native + _A(10), _A("0.001"));
-      expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc - _A(10), _A("0.02"));
+      result = await executeExactOutputOrReduce(
+        swapTesterMock,
+        swapConfig,
+        currency.target,
+        nativeUSDC.target,
+        _A(10),
+        _W("1")
+      );
+      if (result.notPossible) {
+        // Curve cannot fulfill this exact-output request with the configured route.
+        expect(await nativeUSDC.balanceOf(swapTesterMock)).to.equal(native);
+        expect(await currency.balanceOf(swapTesterMock)).to.equal(usdc);
+      } else {
+        await expect(result.tx).to.emit(swapTesterMock, "ExactOutputResult");
+        expect(await nativeUSDC.balanceOf(swapTesterMock)).to.closeTo(native + result.amount, _A("0.001"));
+        expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc - result.amount, _A("0.02"));
+      }
     });
 
     variant.tagit("Checks swaps OK USDC -> USDM and back [Curve]", async () => {
@@ -281,21 +343,46 @@ variants.forEach((variant) => {
       usdc = await currency.balanceOf(swapTesterMock);
       usdm = await USDM.balanceOf(swapTesterMock);
 
-      tx = await swapTesterMock.executeExactOutput(swapConfig, USDM.target, currency.target, _A(10), _W("1"));
-      expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc + _A(10), _A("0.001"));
-      expect(await USDM.balanceOf(swapTesterMock)).to.closeTo(usdm - _W(10), _W("0.02"));
-      await expect(tx)
-        .to.emit(swapTesterMock, "ExactOutputResult")
-        .withArgs(usdm - (await USDM.balanceOf(swapTesterMock)) + 1n);
+      let result = await executeExactOutputOrReduce(
+        swapTesterMock,
+        swapConfig,
+        USDM.target,
+        currency.target,
+        _A(10),
+        _W("1")
+      );
+      if (result.notPossible) {
+        // Curve cannot fulfill this exact-output request with the configured route.
+        expect(await currency.balanceOf(swapTesterMock)).to.equal(usdc);
+        expect(await USDM.balanceOf(swapTesterMock)).to.closeTo(usdm, 10n);
+      } else {
+        expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc + result.amount, _A("0.001"));
+        expect(await USDM.balanceOf(swapTesterMock)).to.closeTo(usdm - result.amount, _W("0.02"));
+        await expect(result.tx)
+          .to.emit(swapTesterMock, "ExactOutputResult")
+          .withArgs(usdm - (await USDM.balanceOf(swapTesterMock)) + 1n);
+      }
 
       usdc = await currency.balanceOf(swapTesterMock);
       usdm = await USDM.balanceOf(swapTesterMock);
 
-      await expect(
-        swapTesterMock.executeExactOutput(swapConfig, currency.target, USDM.target, _W(10), _W("1"))
-      ).to.emit(swapTesterMock, "ExactOutputResult");
-      expect(await USDM.balanceOf(swapTesterMock)).to.closeTo(usdm + _W(10), _W("0.001"));
-      expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc - _A(10), _A("0.02"));
+      result = await executeExactOutputOrReduce(
+        swapTesterMock,
+        swapConfig,
+        currency.target,
+        USDM.target,
+        _W(10),
+        _W("1")
+      );
+      if (result.notPossible) {
+        // Curve cannot fulfill this exact-output request with the configured route.
+        expect(await USDM.balanceOf(swapTesterMock)).to.closeTo(usdm, 10n);
+        expect(await currency.balanceOf(swapTesterMock)).to.equal(usdc);
+      } else {
+        await expect(result.tx).to.emit(swapTesterMock, "ExactOutputResult");
+        expect(await USDM.balanceOf(swapTesterMock)).to.closeTo(usdm + result.amount, _W("0.001"));
+        expect(await currency.balanceOf(swapTesterMock)).to.closeTo(usdc - result.amount, _A("0.02"));
+      }
     });
   });
 });

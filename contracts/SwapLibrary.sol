@@ -46,6 +46,7 @@ library SwapLibrary {
   error AllowanceShouldGoBackToZero();
   error ReceivedLessThanAcceptable(uint256 received, uint256 amountOutMin);
   error SpentMoreThanAcceptable(uint256 spent, uint256 amountInMax);
+  error CurveExactOutputIncomplete(uint256 remaining);
 
   function validate(SwapConfig calldata swapConfig) external pure {
     if (swapConfig.maxSlippage == 0) revert MaxSlippageCannotBeZero();
@@ -267,6 +268,7 @@ library SwapLibrary {
       amount -= Math.min(amount, received);
       amountInConsumed += amountInActual;
     }
+    require(amount == 0, CurveExactOutputIncomplete(amount));
     IERC20Metadata(tokenIn).approve(address(router), 0);
     return amountInConsumed;
   }

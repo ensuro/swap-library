@@ -1,6 +1,6 @@
 import hre from "hardhat";
 import { expect } from "chai";
-import { Protocols, buildUniswapConfig } from "../js/utils.js";
+import { Protocols, buildUniswapConfig, buildCurveConfig } from "../js/utils.js";
 import { initCurrency } from "@ensuro/utils/js/test-utils.js";
 import { _A, _W } from "@ensuro/utils/js/utils.js";
 
@@ -293,5 +293,43 @@ describe("SwapLibrary library tests", function () {
     )
       .to.emit(swapTesterMock, "ExactOutputResult")
       .withArgs(_W("6.5")); // _W(10) * _W("0.65") / 10 ** ( 18 - currency18Decimals.decimals -->18 ) = _W(10) * _W(0.65) / 10 ** 0
+  });
+
+  it("SwapLibrary Curve exactOutput reverts on partial fulfillment", async () => {
+    const { currency, wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+
+    const CurveRouterMock = await ethers.getContractFactory("CurveRouterMock");
+    const curveRouter = await CurveRouterMock.deploy(1, _W(10));
+    await wmatic.connect(extra).transfer(curveRouter.target, _W(100));
+
+    const swapConfig = buildCurveConfig(_W("0.01"), curveRouter.target, [
+      {
+        route: [currency.target, swapRouter.target, wmatic.target],
+        swapParams: [[0, 0, 0, 0, 0]],
+      },
+    ]);
+
+    await expect(swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _W(100), _W("1")))
+      .to.be.revertedWithCustomError(library, "CurveExactOutputIncomplete")
+      .withArgs(_W(80));
+  });
+
+  it("SwapLibrary Curve exactOutput succeeds when fully filled across retries", async () => {
+    const { currency, wmatic, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+
+    const CurveRouterMock = await ethers.getContractFactory("CurveRouterMock");
+    const curveRouter = await CurveRouterMock.deploy(1, _W(50));
+    await wmatic.connect(extra).transfer(curveRouter.target, _W(100));
+
+    const swapConfig = buildCurveConfig(_W("0.01"), curveRouter.target, [
+      {
+        route: [currency.target, swapRouter.target, wmatic.target],
+        swapParams: [[0, 0, 0, 0, 0]],
+      },
+    ]);
+
+    await expect(swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _W(100), _W("1")))
+      .to.emit(swapTesterMock, "ExactOutputResult")
+      .withArgs(2);
   });
 });

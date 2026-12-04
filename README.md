@@ -136,6 +136,10 @@ function exactOutput(
 | `exactInput` | Swaps exactly `amount` of `tokenIn`, receiving at least the slippage-adjusted amount of `tokenOut`. Returns the amount received. |
 | `exactOutput` | Receives exactly `amount` of `tokenOut`, spending at most the slippage-adjusted amount of `tokenIn`. Returns the amount spent. |
 
+> For Curve, `exactOutput` performs up to two `get_dx`-based exchanges because `get_dx` can be
+> inaccurate. If the full requested output is not obtained after the retries, the call reverts with
+> `CurveExactOutputIncomplete`.
+
 **Requirements**
 
 - The calling contract must already hold `amount` of `tokenIn` (use `exactOutput` when the input
@@ -210,6 +214,7 @@ const curveConfig = buildCurveConfig(ethers.parseUnits("0.005", 18), curveRouter
 | `AllowanceShouldGoBackToZero` | A venue did not consume the full allowance. |
 | `ReceivedLessThanAcceptable` | Venue returned less than `amountOutMin`. |
 | `SpentMoreThanAcceptable` | Venue consumed more than `amountInMax`. |
+| `CurveExactOutputIncomplete` | Curve exact-output did not receive the full requested amount after the retry loop. |
 | `CurveRouterCantBeZero` / `AtLeastOneRoute` / `InvalidLength` / `InvalidRoute` / `TooManySwaps` / `RouteNotFound` | Invalid or unmatched Curve route. |
 
 ---
