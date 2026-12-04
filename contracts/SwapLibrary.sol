@@ -4,6 +4,7 @@ pragma solidity ^0.8.0;
 import {ISwapRouter} from "@uniswap/v3-periphery/contracts/interfaces/ISwapRouter.sol";
 import {ICurveRouter} from "./dependencies/ICurveRouter.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {CurveRoutes} from "./CurveRoutes.sol";
 
@@ -13,6 +14,7 @@ import {CurveRoutes} from "./CurveRoutes.sol";
  * @author Ensuro
  */
 library SwapLibrary {
+  using SafeERC20 for IERC20Metadata;
   using Math for uint256;
 
   uint256 internal constant WAD = 1e18;
@@ -160,7 +162,7 @@ library SwapLibrary {
     UniswapCustomParams memory cp = abi.decode(swapConfig.customParams, (UniswapCustomParams));
     uint256 amountOutMin = _calcMinAmount(amount, swapConfig.maxSlippage, tokenIn, tokenOut, price);
 
-    IERC20Metadata(tokenIn).approve(address(cp.router), amount);
+    IERC20Metadata(tokenIn).forceApprove(address(cp.router), amount);
     ISwapRouter.ExactInputSingleParams memory params = ISwapRouter.ExactInputSingleParams({
       tokenIn: tokenIn,
       tokenOut: tokenOut,
@@ -190,7 +192,7 @@ library SwapLibrary {
 
     uint256 amountInMax = _calcMaxAmount(amount, swapConfig.maxSlippage, tokenIn, tokenOut, price);
 
-    IERC20Metadata(tokenIn).approve(address(cp.router), type(uint256).max);
+    IERC20Metadata(tokenIn).forceApprove(address(cp.router), type(uint256).max);
     ISwapRouter.ExactOutputSingleParams memory params = ISwapRouter.ExactOutputSingleParams({
       tokenIn: tokenIn,
       tokenOut: tokenOut,
@@ -203,7 +205,7 @@ library SwapLibrary {
     });
     uint256 actualAmount = cp.router.exactOutputSingle(params);
 
-    IERC20Metadata(tokenIn).approve(address(cp.router), 0);
+    IERC20Metadata(tokenIn).forceApprove(address(cp.router), 0);
     // Sanity check
     if (actualAmount > amountInMax) revert SpentMoreThanAcceptable(actualAmount, amountInMax);
     return actualAmount;
@@ -223,7 +225,7 @@ library SwapLibrary {
     );
     uint256 amountOutMin = _calcMinAmount(amount, swapConfig.maxSlippage, tokenIn, tokenOut, price);
 
-    IERC20Metadata(tokenIn).approve(address(router), amount);
+    IERC20Metadata(tokenIn).forceApprove(address(router), amount);
     received = router.exchange(route.route, route.swapParams, amount, amountOutMin, route.pools, address(this));
 
     if (IERC20Metadata(tokenIn).allowance(address(this), address(router)) != 0) revert AllowanceShouldGoBackToZero();
@@ -261,7 +263,7 @@ library SwapLibrary {
       tokenOut
     );
     uint256 amountInMax = _calcMaxAmount(amount, swapConfig.maxSlippage, tokenIn, tokenOut, price);
-    IERC20Metadata(tokenIn).approve(address(router), amountInMax);
+    IERC20Metadata(tokenIn).forceApprove(address(router), amountInMax);
     uint256 amountInConsumed = 0;
 
     // Workaround because get_dx isn't reliable - Does up to MAX_EXCHANGE to aproximate as much as possible
@@ -271,7 +273,7 @@ library SwapLibrary {
       amountInConsumed += amountInActual;
     }
     require(amount == 0, CurveExactOutputIncomplete(amount));
-    IERC20Metadata(tokenIn).approve(address(router), 0);
+    IERC20Metadata(tokenIn).forceApprove(address(router), 0);
     return amountInConsumed;
   }
 }

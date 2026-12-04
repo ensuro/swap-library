@@ -150,6 +150,7 @@ function exactOutput(
   afterwards, so any unspent input stays in the calling contract).
 - The swap output is sent to the calling contract (`address(this)`), not to an arbitrary recipient.
 - The `SwapConfig` must be valid; call `validate()` on untrusted configs.
+- Approvals use `SafeERC20.forceApprove`, which handles tokens that return `false` or no data from `approve`.
 
 ### Solidity integration example
 
@@ -216,6 +217,7 @@ const curveConfig = buildCurveConfig(ethers.parseUnits("0.005", 18), curveRouter
 | `MaxSlippageCannotExceedWAD` | `maxSlippage` was greater than `1e18`. |
 | `UniswapRouterCannotBeZero` / `UniswapFeeTierCannotBeZero` | Invalid Uniswap params. |
 | `AllowanceShouldGoBackToZero` | A venue did not consume the full allowance. |
+| `SafeERC20FailedOperation` | An ERC-20 approval failed, including tokens that return `false`. |
 | `ReceivedLessThanAcceptable` | Venue returned less than `amountOutMin`. |
 | `SpentMoreThanAcceptable` | Venue consumed more than `amountInMax`. |
 | `CurveExactOutputIncomplete` | Curve exact-output did not receive the full requested amount after the retry loop. |

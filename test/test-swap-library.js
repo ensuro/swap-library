@@ -306,6 +306,21 @@ describe("SwapLibrary library tests", function () {
       .withArgs(_W("6.5")); // _W(10) * _W("0.65") / 10 ** ( 18 - currency18Decimals.decimals -->18 ) = _W(10) * _W(0.65) / 10 ** 0
   });
 
+  it("SwapLibrary reverts when token approval returns false", async () => {
+    const { wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+
+    const TestCurrencyApproveFalse = await ethers.getContractFactory("TestCurrencyApproveFalse");
+    const falseApprove = await TestCurrencyApproveFalse.deploy("False Approve", "FALSE", _A(1000), 6);
+    await falseApprove.transfer(swapTesterMock.target, _A(100));
+    await swapRouter.setCurrentPrice(falseApprove.target, wmatic.target, _W("0.62"));
+
+    const swapConfig = buildUniswapConfig(_W("0.02"), _A("0.0005"), swapRouter.target);
+
+    await expect(
+      swapTesterMock.executeExactInput(swapConfig, falseApprove.target, wmatic.target, _A(10), _W("0.62"))
+    ).to.be.revertedWithCustomError(library, "SafeERC20FailedOperation");
+  });
+
   it("SwapLibrary Curve exactOutput reverts on partial fulfillment", async () => {
     const { currency, wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
 
