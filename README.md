@@ -520,6 +520,8 @@ npm publish --access public
 
 - `P2PSwapRouter` roles are immutable and trusted; there is no admin or upgrade mechanism.
 - Always call `SwapLibrary.validate()` on swap configs that come from untrusted sources.
+- `SwapLibrary` has no deadline parameter; callers must enforce deadlines in their own contracts. Its Uniswap call uses `block.timestamp` and relies on the reference price plus `maxSlippage` as the execution bound.
+- See the [audit report #4 and findings response](audits/) for the reviewed findings and our stance.
 - Report security issues to **security@ensuro.co**.
 
 ## License
