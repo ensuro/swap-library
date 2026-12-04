@@ -1,6 +1,6 @@
 import hre from "hardhat";
 import { expect } from "chai";
-import { Protocols, buildUniswapConfig } from "../js/utils.js";
+import { Protocols, buildUniswapConfig, buildCurveConfig } from "../js/utils.js";
 import { initCurrency } from "@ensuro/utils/js/test-utils.js";
 import { _A, _W } from "@ensuro/utils/js/utils.js";
 
@@ -65,6 +65,17 @@ describe("SwapLibrary library tests", function () {
       "MaxSlippageCannotBeZero"
     );
 
+    // Slippage cannot exceed WAD
+    swapConfig = buildUniswapConfig(_W(1) + 1n, _A("0.0005"), swapRouter.target);
+    await expect(swapTesterMock.validateConfig(swapConfig)).to.be.revertedWithCustomError(
+      library,
+      "MaxSlippageCannotExceedWAD"
+    );
+
+    // 100% slippage is accepted
+    swapConfig = buildUniswapConfig(_W(1), _A("0.0005"), swapRouter.target);
+    await swapTesterMock.validateConfig(swapConfig);
+
     // Invalid protocol
     swapConfig = [Protocols.undefined, _W("0.02"), "0x00"];
     await expect(swapTesterMock.validateConfig(swapConfig)).to.be.revertedWithCustomError(library, "InvalidProtocol");
@@ -85,19 +96,19 @@ describe("SwapLibrary library tests", function () {
   });
 
   it("SwapLibrary exactInput and exactOutput with invalid protocol", async () => {
-    const { currency, wmatic, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+    const { currency, wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
 
     await swapRouter.setCurrentPrice(currency.target, wmatic.target, _W("0.62"));
 
-    // Invalid protocol exactInput and Output return 0
+    // Invalid protocol exactInput and Output revert
     let swapConfig = [Protocols.undefined, _W("0.02"), "0x00"];
-    expect(await swapTesterMock.executeExactInput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62")))
-      .to.emit(swapTesterMock, "ExactInputResult")
-      .withArgs(0);
+    await expect(
+      swapTesterMock.executeExactInput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62"))
+    ).to.be.revertedWithCustomError(library, "InvalidProtocol");
 
-    expect(await swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62")))
-      .to.emit(swapTesterMock, "ExactOutputResult")
-      .withArgs(0);
+    await expect(
+      swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _A(10), _W("0.62"))
+    ).to.be.revertedWithCustomError(library, "InvalidProtocol");
 
     // SwapRouter cannot be ZeroAddress
     swapConfig = buildUniswapConfig(_W("0.02"), _A("0.0005"), ZeroAddress);
@@ -293,5 +304,58 @@ describe("SwapLibrary library tests", function () {
     )
       .to.emit(swapTesterMock, "ExactOutputResult")
       .withArgs(_W("6.5")); // _W(10) * _W("0.65") / 10 ** ( 18 - currency18Decimals.decimals -->18 ) = _W(10) * _W(0.65) / 10 ** 0
+  });
+
+  it("SwapLibrary reverts when token approval returns false", async () => {
+    const { wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+
+    const TestCurrencyApproveFalse = await ethers.getContractFactory("TestCurrencyApproveFalse");
+    const falseApprove = await TestCurrencyApproveFalse.deploy("False Approve", "FALSE", _A(1000), 6);
+    await falseApprove.transfer(swapTesterMock.target, _A(100));
+    await swapRouter.setCurrentPrice(falseApprove.target, wmatic.target, _W("0.62"));
+
+    const swapConfig = buildUniswapConfig(_W("0.02"), _A("0.0005"), swapRouter.target);
+
+    await expect(
+      swapTesterMock.executeExactInput(swapConfig, falseApprove.target, wmatic.target, _A(10), _W("0.62"))
+    ).to.be.revertedWithCustomError(library, "SafeERC20FailedOperation");
+  });
+
+  it("SwapLibrary Curve exactOutput reverts on partial fulfillment", async () => {
+    const { currency, wmatic, library, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+
+    const CurveRouterMock = await ethers.getContractFactory("CurveRouterMock");
+    const curveRouter = await CurveRouterMock.deploy(1, _W(10));
+    await wmatic.connect(extra).transfer(curveRouter.target, _W(100));
+
+    const swapConfig = buildCurveConfig(_W("0.01"), curveRouter.target, [
+      {
+        route: [currency.target, swapRouter.target, wmatic.target],
+        swapParams: [[0, 0, 0, 0, 0]],
+      },
+    ]);
+
+    await expect(swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _W(100), _W("1")))
+      .to.be.revertedWithCustomError(library, "CurveExactOutputIncomplete")
+      .withArgs(_W(80));
+  });
+
+  it("SwapLibrary Curve exactOutput succeeds when fully filled across retries", async () => {
+    const { currency, wmatic, swapRouter, swapTesterMock } = await helpers.loadFixture(deployFixture);
+
+    const CurveRouterMock = await ethers.getContractFactory("CurveRouterMock");
+    const curveRouter = await CurveRouterMock.deploy(1, _W(50));
+    await wmatic.connect(extra).transfer(curveRouter.target, _W(100));
+
+    const swapConfig = buildCurveConfig(_W("0.01"), curveRouter.target, [
+      {
+        route: [currency.target, swapRouter.target, wmatic.target],
+        swapParams: [[0, 0, 0, 0, 0]],
+      },
+    ]);
+
+    await expect(swapTesterMock.executeExactOutput(swapConfig, currency.target, wmatic.target, _W(100), _W("1")))
+      .to.emit(swapTesterMock, "ExactOutputResult")
+      .withArgs(2);
   });
 });

@@ -340,6 +340,92 @@ describe("P2PSwapRouter Unit Tests", function () {
       .withArgs(usdc, usdcNative, secondPrice);
   });
 
+  it("exactInputSingle - Should revert if the price is not set", async function () {
+    const { usdc, usdcNative, p2pSwapRouter, swapper } = await helpers.loadFixture(deployFixture);
+    await usdcNative.connect(swapper).approve(p2pSwapRouter, _A(100));
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactInputSingle({
+        tokenIn: usdcNative,
+        tokenOut: usdc,
+        amountIn: _A(100),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountOutMinimum: _A(95),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdcNative, usdc);
+  });
+
+  it("exactOutputSingle - Should revert if the price is not set", async function () {
+    const { usdc, usdcNative, p2pSwapRouter, swapper } = await helpers.loadFixture(deployFixture);
+    await usdc.connect(swapper).approve(p2pSwapRouter, _A(100));
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactOutputSingle({
+        tokenIn: usdc,
+        tokenOut: usdcNative,
+        amountOut: _A(95),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountInMaximum: _A(100),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdc, usdcNative);
+  });
+
+  it("Should allow setting the price to zero to disable a pair", async function () {
+    const { usdc, usdcNative, p2pSwapRouter, pricer, swapper } = await helpers.loadFixture(deployFixture);
+
+    await expect(p2pSwapRouter.connect(pricer).setCurrentPrice(usdcNative, usdc, _W("1")))
+      .to.emit(p2pSwapRouter, "PriceUpdated")
+      .withArgs(usdcNative, usdc, _W("1"));
+
+    await expect(p2pSwapRouter.connect(pricer).setCurrentPrice(usdcNative, usdc, 0))
+      .to.emit(p2pSwapRouter, "PriceUpdated")
+      .withArgs(usdcNative, usdc, 0);
+
+    expect(await p2pSwapRouter.getCurrentPrice(usdcNative, usdc)).to.equal(0);
+
+    await usdcNative.connect(swapper).approve(p2pSwapRouter, _A(100));
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactInputSingle({
+        tokenIn: usdcNative,
+        tokenOut: usdc,
+        amountIn: _A(100),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountOutMinimum: _A(95),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdcNative, usdc);
+
+    await expect(
+      p2pSwapRouter.connect(swapper).exactOutputSingle({
+        tokenIn: usdcNative,
+        tokenOut: usdc,
+        amountOut: _A(95),
+        fee: 100,
+        recipient: swapper,
+        deadline: (await helpers.time.latest()) + 3600,
+        amountInMaximum: _A(100),
+        sqrtPriceLimitX96: 0,
+      })
+    )
+      .to.be.revertedWithCustomError(p2pSwapRouter, "PriceNotSet")
+      .withArgs(usdcNative, usdc);
+  });
+
   it("Should revert when exactInput is called", async function () {
     const { p2pSwapRouter, swapper } = await helpers.loadFixture(deployFixture);
 
@@ -494,6 +580,65 @@ describe("P2PSwapRouter Unit Tests", function () {
 
     expect(usdcBalanceAfter).to.be.closeTo(_A(1200), _W("0.94"));
     expect(usdcNativeBalanceAfter).to.be.equal(_A(800));
+  });
+
+  it("exactOutputSingle - rounds up the input for zero-decimal tokens", async function () {
+    const { p2pSwapRouter, onBehalfOf, pricer, swapper } = await helpers.loadFixture(deployFixture);
+
+    const TestCurrency = await ethers.getContractFactory("TestCurrency");
+    const zeroDec = await TestCurrency.deploy("Zero Dec", "ZERO", 1000n, 0);
+    const eighteenDec = await TestCurrency.deploy("Eighteen Dec", "E18", _W(1000), 18);
+    await zeroDec.transfer(swapper, 10n);
+    await eighteenDec.transfer(onBehalfOf, _W(100));
+
+    await zeroDec.connect(swapper).approve(p2pSwapRouter, 10n);
+    await eighteenDec.connect(onBehalfOf).approve(p2pSwapRouter, _W(100));
+    await p2pSwapRouter.connect(pricer).setCurrentPrice(zeroDec, eighteenDec, _W("0.9"));
+
+    await p2pSwapRouter.connect(swapper).exactOutputSingle({
+      tokenIn: zeroDec,
+      tokenOut: eighteenDec,
+      amountOut: _W(1),
+      fee: 100,
+      recipient: swapper,
+      deadline: (await helpers.time.latest()) + 3600,
+      amountInMaximum: 1n,
+      sqrtPriceLimitX96: 0,
+    });
+
+    expect(await zeroDec.balanceOf(swapper)).to.equal(9n);
+    expect(await zeroDec.balanceOf(onBehalfOf)).to.equal(1n);
+    expect(await eighteenDec.balanceOf(swapper)).to.equal(_W(1));
+    expect(await eighteenDec.balanceOf(onBehalfOf)).to.equal(_W(99));
+  });
+
+  it("exactOutputSingle - charges the rounded-up input on repeated small swaps", async function () {
+    const { usdc, p2pSwapRouter, onBehalfOf, pricer, swapper } = await helpers.loadFixture(deployFixture);
+
+    const TestCurrency = await ethers.getContractFactory("TestCurrency");
+    const eighteenDec = await TestCurrency.deploy("Eighteen Dec", "E18", _W(100), 18);
+    await eighteenDec.transfer(onBehalfOf, _W(10));
+    await eighteenDec.connect(onBehalfOf).approve(p2pSwapRouter, _W(10));
+    await p2pSwapRouter.connect(pricer).setCurrentPrice(usdc, eighteenDec, _W("1"));
+    await usdc.connect(swapper).approve(p2pSwapRouter, 2n);
+
+    const params = {
+      tokenIn: usdc,
+      tokenOut: eighteenDec,
+      amountOut: 1n,
+      fee: 100,
+      recipient: swapper,
+      deadline: (await helpers.time.latest()) + 3600,
+      amountInMaximum: 1n,
+      sqrtPriceLimitX96: 0,
+    };
+    await p2pSwapRouter.connect(swapper).exactOutputSingle(params);
+    await p2pSwapRouter.connect(swapper).exactOutputSingle(params);
+
+    expect(await usdc.balanceOf(swapper)).to.equal(_A(2000) - 2n);
+    expect(await usdc.balanceOf(onBehalfOf)).to.equal(_A(1000) + 2n);
+    expect(await eighteenDec.balanceOf(swapper)).to.equal(2n);
+    expect(await eighteenDec.balanceOf(onBehalfOf)).to.equal(_W(10) - 2n);
   });
 
   it("Should allow setting prices in the constructor and swap successfully", async function () {
