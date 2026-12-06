@@ -33,6 +33,7 @@ contract P2PSwapRouter is ISwapRouterErrors {
   event PriceUpdated(address indexed tokenIn, address indexed tokenOut, uint256 price);
   error OnlySwapperCanSwap(address caller);
   error OnlyPricerCanChangePrice(address caller);
+  error PriceNotSet(address tokenIn, address tokenOut);
 
   constructor(address onBehalfOf_, address swapper_, address pricer_, Price[] memory initialPrices) {
     swapper = swapper_;
@@ -62,10 +63,10 @@ contract P2PSwapRouter is ISwapRouterErrors {
     require(params.deadline >= block.timestamp, DeadlineInThePast());
     require(params.amountIn > 0, AmountCannotBeZero());
 
-    uint256 amountOutInWad = (params.amountIn * _toWadFactor(params.tokenIn)).mulDiv(
-      WAD,
-      _prices[params.tokenIn][params.tokenOut]
-    );
+    uint256 price = _prices[params.tokenIn][params.tokenOut];
+    require(price > 0, PriceNotSet(params.tokenIn, params.tokenOut));
+
+    uint256 amountOutInWad = (params.amountIn * _toWadFactor(params.tokenIn)).mulDiv(WAD, price);
     amountOut = amountOutInWad / _toWadFactor(params.tokenOut);
     require(amountOut >= params.amountOutMinimum, OutputAmountLessThanSlippage(amountOut, params.amountOutMinimum));
 
@@ -79,11 +80,12 @@ contract P2PSwapRouter is ISwapRouterErrors {
     require(params.deadline >= block.timestamp, DeadlineInThePast());
     require(params.amountOut > 0, AmountCannotBeZero());
 
-    uint256 amountInWad = (params.amountOut * _toWadFactor(params.tokenOut)).mulDiv(
-      _prices[params.tokenIn][params.tokenOut],
-      WAD
-    );
-    amountIn = amountInWad / _toWadFactor(params.tokenIn);
+    uint256 price = _prices[params.tokenIn][params.tokenOut];
+    require(price > 0, PriceNotSet(params.tokenIn, params.tokenOut));
+
+    uint256 amountInWad = (params.amountOut * _toWadFactor(params.tokenOut)).mulDiv(price, WAD, Math.Rounding.Ceil);
+    amountIn = amountInWad.ceilDiv(_toWadFactor(params.tokenIn));
+    require(amountIn > 0, AmountCannotBeZero());
     require(amountIn <= params.amountInMaximum, InputAmountExceedsSlippage(amountIn, params.amountInMaximum));
 
     IERC20Metadata(params.tokenIn).safeTransferFrom(msg.sender, onBehalfOf, amountIn);

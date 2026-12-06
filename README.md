@@ -64,7 +64,7 @@ struct SwapConfig {
 | Field | Description |
 |---|---|
 | `protocol` | Venue used for the swap: `uniswap` or `curveRouter`. |
-| `maxSlippage` | Maximum deviation from the reference `price`, expressed in WAD (`1e18` = 100%). Must be non-zero. |
+| `maxSlippage` | Maximum deviation from the reference `price`, expressed in WAD (`1e18` = 100%). Must be non-zero and at most `1e18`. |
 | `customParams` | Protocol-specific configuration, ABI-encoded for Uniswap and tightly packed for Curve. |
 
 #### Uniswap custom params
@@ -136,6 +136,13 @@ function exactOutput(
 | `exactInput` | Swaps exactly `amount` of `tokenIn`, receiving at least the slippage-adjusted amount of `tokenOut`. Returns the amount received. |
 | `exactOutput` | Receives exactly `amount` of `tokenOut`, spending at most the slippage-adjusted amount of `tokenIn`. Returns the amount spent. |
 
+> For Curve, `exactOutput` performs up to two `get_dx`-based exchanges because `get_dx` can be
+> inaccurate. If the full requested output is not obtained after the retries, the call reverts with
+> `CurveExactOutputIncomplete`.
+>
+> `exactInput` and `exactOutput` also revert with `InvalidProtocol` when the configured protocol is
+> not `uniswap` or `curveRouter`.
+
 **Requirements**
 
 - The calling contract must already hold `amount` of `tokenIn` (use `exactOutput` when the input
@@ -143,6 +150,7 @@ function exactOutput(
   afterwards, so any unspent input stays in the calling contract).
 - The swap output is sent to the calling contract (`address(this)`), not to an arbitrary recipient.
 - The `SwapConfig` must be valid; call `validate()` on untrusted configs.
+- Approvals use `SafeERC20.forceApprove`, which handles tokens that return `false` or no data from `approve`.
 
 ### Solidity integration example
 
@@ -206,10 +214,13 @@ const curveConfig = buildCurveConfig(ethers.parseUnits("0.005", 18), curveRouter
 |---|---|
 | `InvalidProtocol` | Protocol is `undefined` or unknown. |
 | `MaxSlippageCannotBeZero` | `maxSlippage` was zero. |
+| `MaxSlippageCannotExceedWAD` | `maxSlippage` was greater than `1e18`. |
 | `UniswapRouterCannotBeZero` / `UniswapFeeTierCannotBeZero` | Invalid Uniswap params. |
 | `AllowanceShouldGoBackToZero` | A venue did not consume the full allowance. |
+| `SafeERC20FailedOperation` | An ERC-20 approval failed, including tokens that return `false`. |
 | `ReceivedLessThanAcceptable` | Venue returned less than `amountOutMin`. |
 | `SpentMoreThanAcceptable` | Venue consumed more than `amountInMax`. |
+| `CurveExactOutputIncomplete` | Curve exact-output did not receive the full requested amount after the retry loop. |
 | `CurveRouterCantBeZero` / `AtLeastOneRoute` / `InvalidLength` / `InvalidRoute` / `TooManySwaps` / `RouteNotFound` | Invalid or unmatched Curve route. |
 
 ---
@@ -286,6 +297,9 @@ Let `P = price / 1e18`:
 - `exactInputSingle`: `amountOut = amountIn / P`, checked against `amountOutMinimum`.
 - `exactOutputSingle`: `amountIn = amountOut * P`, checked against `amountInMaximum`.
 
+Exact-output input is rounded up to the next base unit of `tokenIn`, so the swapper never underpays;
+`amountInMaximum` must cover the rounded amount.
+
 Because the router normalizes by `IERC20Metadata.decimals()`, the same price works across tokens with
 different decimals. Example with USDC (6 decimals) and USDM (18 decimals) at `price = 1.02e18`:
 
@@ -293,8 +307,8 @@ different decimals. Example with USDC (6 decimals) and USDM (18 decimals) at `pr
 - Requesting `100 USDM` out costs `102 USDC` in.
 
 Prices are stored per `(tokenIn, tokenOut)` pair, so setting `A -> B` does **not** set `B -> A`. Set
-each direction explicitly (using the reciprocal price) if both directions are needed. Configured
-prices should be non-zero.
+each direction explicitly (using the reciprocal price) if both directions are needed. Setting a price
+to zero disables the pair; swaps on zero or unset prices revert with `PriceNotSet`.
 
 ### Constructor
 
@@ -337,6 +351,8 @@ Validation performed by `exactInputSingle` / `exactOutputSingle`:
 - `recipient != address(0)` (`RecipientCannotBeZero`).
 - `deadline >= block.timestamp` (`DeadlineInThePast`).
 - `amountIn > 0` / `amountOut > 0` (`AmountCannotBeZero`).
+- The pair must have a non-zero price (`PriceNotSet`).
+- The calculated input must be non-zero (`AmountCannotBeZero`).
 - Output/input amount must respect the slippage bound (`OutputAmountLessThanSlippage` /
   `InputAmountExceedsSlippage`).
 
@@ -351,9 +367,10 @@ Validation performed by `exactInputSingle` / `exactOutputSingle`:
 | `OutputAmountLessThanSlippage` | Computed output is below `amountOutMinimum`. |
 | `InputAmountExceedsSlippage` | Computed input is above `amountInMaximum`. |
 | `DeadlineInThePast` | `deadline < block.timestamp`. |
-| `AmountCannotBeZero` | `amountIn` or `amountOut` is zero. |
+| `AmountCannotBeZero` | `amountIn`, `amountOut`, or the calculated input is zero. |
 | `TokenCannotBeZero` | A zero token address was provided to `setCurrentPrice` or the constructor. |
 | `RecipientCannotBeZero` | `recipient` is the zero address. |
+| `PriceNotSet` | A swap was attempted for a pair with a zero or unset price. |
 | `NotImplemented` | Unsupported `ISwapRouter` function was called. |
 
 ### Deployment example
@@ -446,8 +463,8 @@ await p2p.connect(swapper).exactInputSingle({
   `onBehalfOf`; missing approval or balance reverts the whole swap.
 - **Prices are directional and pair-specific.** `setCurrentPrice(A, B, p)` is not mirrored to
   `B -> A`.
-- **No price validation.** The pricer is the source of truth; set a price for every supported pair
-  before enabling it.
+- **No price validation.** The pricer is the source of truth. Set a price for every supported pair;
+  setting it to zero disables the pair and swaps revert with `PriceNotSet`.
 - **ERC-20 only.** Functions are `payable` only for interface compatibility; native ETH is not
   handled.
 - **Tokens with more than 18 decimals are not supported**, because the router computes
@@ -503,6 +520,8 @@ npm publish --access public
 
 - `P2PSwapRouter` roles are immutable and trusted; there is no admin or upgrade mechanism.
 - Always call `SwapLibrary.validate()` on swap configs that come from untrusted sources.
+- `SwapLibrary` has no deadline parameter; callers must enforce deadlines in their own contracts. Its Uniswap call uses `block.timestamp` and relies on the reference price plus `maxSlippage` as the execution bound.
+- See the [audit report #4 and findings response](audits/) for the reviewed findings and our stance.
 - Report security issues to **security@ensuro.co**.
 
 ## License
